@@ -21,6 +21,11 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
   const db = await serverClient();
   const { data, error } = await db.auth.signInWithPassword(credentials.data);
   if (error || !data.user) return { error: 'Sign-in failed. Check your credentials and Supabase Auth setup.' };
+  const access = await db.rpc('has_workspace_access');
+  if (access.error || access.data !== true) {
+    await db.auth.signOut({ scope: 'local' });
+    return { error: access.error ? 'Could not verify workspace access.' : 'Workspace access denied.' };
+  }
   redirect('/overview');
 }
 

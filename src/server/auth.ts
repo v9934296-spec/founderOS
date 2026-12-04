@@ -34,5 +34,8 @@ export const requireOwner = cache(async () => {
   }
   const owner = founderId(data.user);
   if (!owner) redirect('/login');
+  const access = await db.rpc('has_workspace_access');
+  if (access.error) redirect('/login?auth=unavailable');
+  if (access.data !== true) redirect('/login');
   return { db, owner, email: data.user?.email };
 });

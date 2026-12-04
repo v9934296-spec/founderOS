@@ -34,6 +34,6 @@ export type Database = {
       agent_runs: Table<Run>;
     };
     Views: Record<never, never>;
-    Functions: Record<never, never>;
+    Functions: { has_workspace_access: { Args: Record<never, never>; Returns: boolean } };
   };
 };
