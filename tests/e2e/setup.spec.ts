@@ -4,7 +4,7 @@ test('missing credentials show a setup error and protect each workspace route', 
   for (const section of ['overview', 'projects', 'agents', 'tasks', 'approvals', 'activity', 'settings']) {
     await page.goto('http://localhost:3170/' + section);
     await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole('alert')).toContainText('Supabase setup required');
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Supabase setup required');
     await expect(page.getByRole('navigation')).toHaveCount(0);
   }
   for (const width of [375, 760, 1280]) {
