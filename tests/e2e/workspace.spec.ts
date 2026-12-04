@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+import { expect, test, type Page } from '@playwright/test';
+
+const url = process.env.FOS_TEST_SUPABASE_URL;
+const key = process.env.FOS_TEST_SUPABASE_PUBLISHABLE_KEY;
+const adminKey = process.env.FOS_TEST_SUPABASE_ADMIN_KEY;
+const options = { auth: { persistSession: false, autoRefreshToken: false } };
+
+test.describe('disposable Supabase integration', () => {
+  test.skip(!url || !key || !adminKey, 'Requires the URL and keys for disposable local Supabase.');
+  const users: { id: string; email: string; password: string }[] = [];
+  const admin = () => createClient(url!, adminKey!, options);
+  test.beforeAll(async () => {
+    for (let index = 0; index < 2; index++) {
+      const email = 'founderos-' + randomUUID() + '@example.com';
+      const password = randomUUID();
+      const { data, error } = await admin().auth.admin.createUser({ email, password, email_confirm: true });
+      if (error || !data.user) throw new Error('Could not provision a local test user: ' + error?.message);
+      users.push({ id: data.user.id, email, password });
+    }
+  });
+  test.afterAll(async () => {
+    for (const user of users) expect((await admin().auth.admin.deleteUser(user.id)).error).toBeNull();
+  });
+
+  async function login(page: Page) {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill(users[0].email);
+    await page.getByLabel('Password').fill(users[0].password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/overview$/);
+  }
+
+  test('configured server protects routes and denies registration', async ({ page }) => {
+    await page.goto('/projects');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    const { error } = await createClient(url!, key!, options).auth.signUp({
+      email: 'blocked-' + randomUUID() + '@example.com', password: randomUUID(),
+    });
+    expect(error?.code).toBe('signup_disabled');
+  });
+
+  test('owner manages projects, tasks, budget, activity and logout', async ({ page }) => {
+    await login(page);
+    await page.getByRole('link', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'New project' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('PuzzleFlow');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page.getByRole('status')).toHaveText('Project created.');
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('PuzzleFlow Lab');
+    await page.getByRole('dialog').getByLabel('Status', { exact: true }).selectOption('active');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('status')).toHaveText('Project updated.');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused();
+    await page.getByLabel('Project status', { exact: true }).selectOption('paused');
+    await page.getByRole('button', { name: 'Filter projects' }).click();
+    await expect(page.getByText('No projects match this status.')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Tasks', exact: true }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
+    await page.getByLabel('Title', { exact: true }).fill('Verify release');
+    await page.getByRole('dialog').getByLabel('Project', { exact: true }).selectOption({ label: 'PuzzleFlow Lab' });
+    await page.getByRole('button', { name: 'Create task' }).click();
+    await expect(page.getByRole('status')).toHaveText('Task created.');
+    await page.keyboard.press('Escape');
+    for (const status of ['in_progress', 'done']) {
+      await page.getByLabel('Status for Verify release').selectOption(status);
+      await page.getByRole('button', { name: 'Update status' }).click();
+      await expect(page.getByRole('status')).toHaveText('Status updated.');
+      await page.reload();
+      await expect(page.getByLabel('Status for Verify release')).toHaveValue(status);
+    }
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByLabel('Monthly limit (USD cents)').fill('3000');
+    await page.getByLabel('Per-run limit (USD cents)').fill('300');
+    await page.getByLabel('Maximum agent iterations').fill('5');
+    await page.getByRole('button', { name: 'Save budget' }).click();
+    await expect(page.getByRole('status')).toHaveText('Budget saved.');
+    await page.reload();
+    await expect(page.getByLabel('Monthly limit (USD cents)')).toHaveValue('3000');
+    await page.getByLabel('Maximum agent iterations').fill('6');
+    await page.getByRole('button', { name: 'Save budget' }).click();
+    await expect(page.getByRole('status')).toHaveText('Budget saved.');
+    await page.getByRole('link', { name: 'Activity', exact: true }).click();
+    await expect(page.getByRole('table')).toContainText('Verify release · done');
+    await expect(page.getByRole('table')).toContainText('project updated');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto('/settings');
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('workspace adapts at mobile, intermediate and desktop widths', async ({ page }, info) => {
+    await login(page);
+    for (const width of [375, 760, 1280]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('heading', { name: 'Project portfolio' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath('overview-' + width + '.png'), fullPage: true });
+    }
+  });
+
+  test('database isolates owners and rejects cross-owner relationships', async () => {
+    const owner = createClient(url!, key!, options);
+    const other = createClient(url!, key!, options);
+    const [first, second] = users;
+    expect((await owner.auth.signInWithPassword(first)).error).toBeNull();
+    expect((await other.auth.signInWithPassword(second)).error).toBeNull();
+    const { data: project, error } = await owner.from('projects').insert({ owner_id: first.id, name: 'Isolation test' }).select('id').single();
+    expect(error).toBeNull();
+    const id = project!.id;
+    expect((await other.from('projects').select('id').eq('id', id)).data).toEqual([]);
+    expect((await other.from('projects').update({ name: 'Denied' }).eq('id', id).select('id')).data).toEqual([]);
+    expect((await other.from('projects').insert({ owner_id: first.id, name: 'Denied' })).error?.code).toBe('42501');
+    expect((await other.from('tasks').insert({ owner_id: second.id, title: 'Denied', project_id: id })).error?.code).toBe('23503');
+    expect((await owner.from('activity_logs').insert({ owner_id: first.id, event_type: 'fabricated' })).error?.code).toBe('42501');
+    expect((await other.from('activity_logs').select('id').eq('project_id', id)).data).toEqual([]);
+  });
+});
