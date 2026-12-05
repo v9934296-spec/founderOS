@@ -10,9 +10,10 @@ const config = z.object({
 });
 
 export function supabaseConfig() {
+  // Resolve per running server so browser tests can use an isolated Supabase instance.
   const result = config.safeParse({
-    url: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    url: Reflect.get(process.env, 'NEXT_PUBLIC_SUPABASE_URL'),
+    key: Reflect.get(process.env, 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'),
   });
   return result.success ? result.data : null;
 }

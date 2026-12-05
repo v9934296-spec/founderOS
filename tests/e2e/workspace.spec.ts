@@ -164,6 +164,39 @@ test.describe('disposable Supabase integration', () => {
     expect((await other.from('activity_logs').select('id').eq('project_id', id)).data).toEqual([]);
   });
 
+  test('Chief of Staff ledger accepts service writes and founder review with OpenAI disabled', async ({ page }) => {
+    const client = createClient(url!, key!, options);
+    const founder = users[0];
+    expect((await client.auth.signInWithPassword({ email: founder.email, password: founder.password })).error).toBeNull();
+    expect((await client.from('budget_settings').upsert({
+      owner_id: founder.id, monthly_limit_cents: 1, per_run_limit_cents: 1, max_agent_iterations: 1,
+    })).error).toBeNull();
+
+    const id = randomUUID();
+    const args = { p_owner: founder.id, p_run: id, p_model: 'gpt-6.2-sol', p_cost: 0.009, p_attempts: 1 };
+    expect((await client.rpc('reserve_chief_run', args)).error?.code).toBe('42501');
+    const ledger = admin();
+    expect(await ledger.rpc('reserve_chief_run', args)).toMatchObject({ data: 'reserved', error: null });
+    expect(await ledger.rpc('reserve_chief_run', args)).toMatchObject({ data: 'duplicate', error: null });
+    expect(await ledger.rpc('finish_chief_run', {
+      p_owner: founder.id, p_run: id, p_cost: 0.009, p_attempts: 1, p_input: 2000, p_output: 500,
+      p_latency: 10, p_error: null,
+      p_result: { summary: 'Mock review', rationale: 'Fixture only', recommendations: [],
+        proposed_actions: ['Review the release note'] },
+    })).toMatchObject({ data: true, error: null });
+
+    await login(page);
+    await page.goto('/agents');
+    await expect(page.getByText('Agent requests are disabled.')).toBeVisible();
+    await expect(page.getByRole('table')).toContainText('USD 0.009000 estimated');
+    await expect(page.getByRole('table')).toContainText('Mock review');
+    await page.goto('/approvals');
+    const proposal = page.getByRole('row').filter({ hasText: 'Review the release note' });
+    await proposal.getByLabel('Decision').selectOption('approved');
+    await proposal.getByRole('button', { name: 'Record decision' }).click();
+    await expect(proposal).toContainText('approved');
+  });
+
   test('expired access tokens are rejected and an active browser session refreshes', async ({ page }) => {
     const client = createClient(url!, key!, options);
     const { email, password } = users[0];

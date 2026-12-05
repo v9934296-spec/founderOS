@@ -26,7 +26,7 @@ export function Projects({ projects, full = false, filter = '' }: { projects: Pr
     </form>}
     {projects.length ? <Table label="Projects" columns={['Project', 'Status', 'Priority', 'Repository', ...(full ? ['Actions'] : [])]}>
       {projects.map((project) => <tr key={project.id}>
-        <td><strong>{project.name}</strong>{full && project.description && <p className="muted">{project.description}</p>}</td>
+        <td><strong>{full ? <Link href={`/projects?project=${project.id}`}>{project.name}</Link> : project.name}</strong>{full && project.description && <p className="muted">{project.description}</p>}</td>
         <td><Status value={project.status} /></td><td><Status value={project.priority} /></td>
         <td>{project.repository_url ? 'URL recorded · integration not connected' : 'Not connected'}</td>
         {full && <td><ProjectEditor project={project} /></td>}
@@ -82,7 +82,7 @@ export function History({ activity }: { activity: Activity[] }) {
 
 export function BudgetSettings({ budget }: { budget: Budget | null }) {
   return <Panel title="Budget settings"><div className="panel-body">
-    <p className="muted">Limits are stored for future agent runs. Usage tracking is inactive.</p>
+    <p className="muted">Chief of Staff runs reserve estimated costs against these limits before contacting OpenAI.</p>
     <ActionForm action={saveBudget} label="Save budget">
       <Field label="Monthly limit (USD cents)" name="monthly_limit_cents" type="number" defaultValue={budget?.monthly_limit_cents} min={0} max={100000000} required />
       <Field label="Per-run limit (USD cents)" name="per_run_limit_cents" type="number" defaultValue={budget?.per_run_limit_cents} min={0} max={100000000} required />

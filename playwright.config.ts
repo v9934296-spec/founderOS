@@ -15,12 +15,12 @@ export default defineConfig({
     {
       command: 'npm run start -- --port 3170',
       url: 'http://localhost:3170/login',
-      env: { NEXT_PUBLIC_SUPABASE_URL: '', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' },
+      env: { FOS_ENABLE_OPENAI: 'false', OPENAI_API_KEY: '', SUPABASE_SECRET_KEY: '', NEXT_PUBLIC_SUPABASE_URL: '', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' },
     },
     ...(url && key ? [{
       command: 'npm run start -- --port 3171',
       url: 'http://localhost:3171/login',
-      env: { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key },
+      env: { FOS_ENABLE_OPENAI: 'false', OPENAI_API_KEY: '', SUPABASE_SECRET_KEY: '', NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key },
     }] : []),
   ],
 });

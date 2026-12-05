@@ -1,4 +1,9 @@
 import Link from 'next/link';
+import { ProjectWorkspace } from '@/features/project-workspace';
+import { ActionForm } from '@/components/forms';
+import { ChiefRequest, ChiefResult } from '@/features/chief-of-staff';
+import { reviewChief } from '@/server/chief-actions';
+import { chiefSettings } from '@/server/chief-of-staff';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { Empty, Panel, Status, Table } from '@/components/primitives';
@@ -34,9 +39,9 @@ export default async function SectionPage({ params, searchParams }: {
       const taskProjects = ids.length ? rows(await query.projects().in('id', ids)) ?? [] : [];
       content = <>
         <div className="overview-status">
-          <Panel title="Agent availability"><Empty>Agent execution is unavailable in Phase 1.</Empty></Panel>
+          <Panel title="Agent availability"><Empty><Link href="/agents">Chief of Staff</Link></Empty></Panel>
           <Panel title="API usage and budget" action={<Link href="/settings">Settings</Link>}>
-            <Empty>OpenAI usage tracking is inactive. {settings ? `Monthly limit ${currency.format(settings.monthly_limit_cents / 100)}.` : 'No budget set.'}</Empty>
+            <Empty>Run costs appear in Agents. {settings ? `Monthly limit ${currency.format(settings.monthly_limit_cents / 100)}.` : 'No budget set.'}</Empty>
           </Panel>
           <Panel title="Outstanding approvals" action={<Link href="/approvals">View approvals</Link>}><Empty>{pending.count ?? 0} pending</Empty></Panel>
         </div>
@@ -47,6 +52,11 @@ export default async function SectionPage({ params, searchParams }: {
       break;
     }
     case 'projects': {
+      const selected = z.uuid().safeParse(project);
+      if (selected.success) {
+        content = <ProjectWorkspace id={selected.data} />;
+        break;
+      }
       const filter = z.enum(projectStatuses).safeParse(status);
       const request = query.projects();
       if (filter.success) request.eq('status', filter.data);
@@ -63,18 +73,28 @@ export default async function SectionPage({ params, searchParams }: {
     }
     case 'agents': {
       const runs = rows(await query.agents()) ?? [];
-      content = <Panel title="Agent runs"><Empty>Agent execution is unavailable in Phase 1.{runs.length === 0 && ' No runs recorded.'}</Empty>
-        {runs.length > 0 && <Table label="Agent runs" columns={['Agent', 'Status', 'Started']}>
-          {runs.map((run) => <tr key={run.id}><td>{run.agent_type}</td><td><Status value={run.status} /></td><td>{run.started_at}</td></tr>)}
+      content = <><ChiefRequest /><Panel title="Agent runs">
+        {runs.length === 0 ? <Empty>No runs recorded.</Empty> : <Table label="Agent runs" columns={['Agent', 'Status', 'Usage', 'Report']}>
+          {runs.map(run => <tr key={run.id}><td>{run.agent_type === 'chief_of_staff' ? 'Chief of Staff' : run.agent_type}<br />{run.started_at}</td>
+            <td><Status value={run.status} /></td>
+            <td>{run.model ?? '—'}{run.estimated_cost !== null && <><br />USD {run.estimated_cost.toFixed(6)} estimated</>}
+              {run.latency_ms !== null && <><br />{run.input_tokens ?? '—'} in / {run.output_tokens ?? '—'} out · {run.latency_ms} ms · {run.attempts} attempts</>}</td>
+            <td>{run.report ? <ChiefResult report={run.report} /> : run.error_message ?? '—'}</td></tr>)}
         </Table>}
-      </Panel>;
+      </Panel></>;
       break;
     }
     case 'approvals': {
       const approvals = rows(await query.approvals()) ?? [];
       content = <Panel title="Approval queue">{approvals.length === 0 ? <Empty>No approvals recorded.</Empty> :
         <Table label="Approvals" columns={['Action', 'Status', 'Created']}>
-          {approvals.map((item) => <tr key={item.id}><td>{item.action_type}</td><td><Status value={item.status} /></td><td>{item.created_at}</td></tr>)}
+          {approvals.map(item => <tr key={item.id}><td>{item.payload.description ?? item.action_type}</td><td><Status value={item.status} />
+            {item.action_type === 'chief_of_staff_proposal' && item.status === 'pending' &&
+              <ActionForm action={reviewChief.bind(null, item.id)} label="Record decision">
+                <label>Decision<select name="decision" required defaultValue=""><option value="" disabled>Choose a decision</option>
+                  <option value="approved">Approve for manual execution</option><option value="rejected">Reject</option>
+                </select></label>
+              </ActionForm>}</td><td>{item.created_at}</td></tr>)}
         </Table>}
       </Panel>;
       break;
@@ -87,7 +107,7 @@ export default async function SectionPage({ params, searchParams }: {
         <Panel title="Integrations"><dl className="integration-list">
           <div><dt>Supabase</dt><dd>Connected</dd></div>
           <div><dt>GitHub</dt><dd>Not connected</dd></div>
-          <div><dt>OpenAI</dt><dd>Inactive in Phase 1</dd></div>
+          <div><dt>OpenAI</dt><dd>{chiefSettings(process.env) && process.env.SUPABASE_SECRET_KEY ? 'Enabled' : 'Disabled'}</dd></div>
         </dl></Panel></>;
       break;
   }

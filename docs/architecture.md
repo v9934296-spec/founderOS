@@ -4,15 +4,17 @@ Next.js App Router renders the workspace from Supabase. A request proxy refreshe
 
 PostgreSQL is the authorization boundary. Restrictive RLS requires the assigned founder UUID and an active Supabase session. An expired or deleted session loses database access even if its access token is still signed and unexpired. The server checks the same rule after sign-in and before protected actions. Owner policies and composite foreign keys also enforce record isolation. Table grants narrow browser-accessible writes to supported fields. Triggers record activity in the same transaction as each change.
 
-Project status and task project filters run in the database. Each valid task status can be selected, including reopening a completed task. Overview shows up to 10 recent projects and eight open high-priority tasks. Activity lists the latest 100 events. Budget limits use USD cents. The agent run cost column uses fixed-precision USD. Agent execution and API usage tracking are inactive in Phase 1.
+Project status and task project filters run in the database. Each valid task status can be selected, including reopening a completed task. Overview shows up to 10 recent projects and eight open high-priority tasks. Activity lists the latest 100 events. Budget limits use USD cents. The agent run cost column uses fixed-precision USD. The Chief of Staff records model usage and estimated costs in the run ledger. See [Chief of Staff operation](chief-of-staff.md).
 
 ## Direct PostgreSQL checks
 
-Use a newly initialized PostgreSQL cluster on a dedicated loopback port. Run the three files against that disposable database with `psql -X -v ON_ERROR_STOP=1` in this order:
+Use a newly initialized PostgreSQL cluster on a dedicated loopback port. Run the bootstrap, migrations, and assertions against that disposable database with `psql -X -v ON_ERROR_STOP=1` in this order:
 
 1. `tests/database/bootstrap.sql`
-2. Both migrations in `supabase/migrations/` in filename order
+2. All migrations in `supabase/migrations/` in filename order
 3. `tests/database/ownership.sql`
+4. `tests/database/chief-of-staff.sql`
+5. `tests/database/project-intelligence.sql`
 
 The bootstrap supplies PostgreSQL implementations of the local test roles and the Auth claim functions. The assertions exercise real constraints, privileges, RLS, budget upserts and triggers. The Playwright tests with local Supabase separately cover the actual Auth and Data API layers. Never apply the bootstrap to an existing database.
 

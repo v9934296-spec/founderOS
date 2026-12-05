@@ -79,3 +79,22 @@ dialog::backdrop { background: rgb(0 0 0 / .7); }
 @media (min-width: 1050px) {
   .overview-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+.review-surfaces {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.evidence-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 25rem;
+  overflow: auto;
+}
+.panel-body details {
+  margin-block: 0.6rem;
+}
+.panel-body summary {
+  cursor: pointer;
+  font-weight: 600;
+}
