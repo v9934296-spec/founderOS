@@ -23,15 +23,27 @@ export async function runChief(id: string, _: State, form: FormData, projectId?:
   if (!settings || !supabase || !serverKey) return unavailable;
   try {
     let run = plan(request.data, settings);
+    if (run?.model === 'gpt-6.2-sol' && process.env.FOS_SOL_AVAILABLE !== 'true') {
+      return { error: 'Sol inference is temporarily unavailable. Routine Luna requests and assessment import are available.' };
+    }
     if (projectId) {
       const role = z.enum(roles).safeParse(form.get('role'));
       if (!z.uuid().safeParse(projectId).success || !role.success) return unavailable;
       const data = await projectMaterial(projectId);
       if (!data) return unavailable;
-      const evidence = relevantEvidence(data.evidence, request.data.prompt);
+      const current = data.evidence.filter(item => {
+        const origin = item.payload.repositoryEvidence;
+        return origin && origin.repository === data.repository?.repository &&
+          origin.branch === data.repository?.branch && origin.sha === data.snapshot?.sha &&
+          (origin.provenance !== 'provider-ci' || origin.path === data.snapshot?.ciEvidencePath);
+      });
+      const repositoryEvidence = relevantEvidence(current, request.data.prompt).slice(0, 4);
+      const evidence = [...repositoryEvidence, ...relevantEvidence(
+        data.evidence.filter(item => !item.payload.repositoryEvidence || current.includes(item) && !repositoryEvidence.includes(item)),
+        request.data.prompt).slice(0, 8 - repositoryEvidence.length)];
       const context = {
         project: { name: data.project.name, description: data.project.description,
-          repository: data.project.repository_url, status: data.project.status, priority: data.project.priority },
+          repository: data.repository ? { name: data.repository.repository, branch: data.repository.branch, sha: data.snapshot?.sha } : data.project.repository_url, status: data.project.status, priority: data.project.priority },
         context: data.context,
         tasks: data.tasks,
         decisions: data.list('decision').slice(0, 3).map(entry => entryText(entry, 'decision')),
@@ -49,7 +61,7 @@ export async function runChief(id: string, _: State, form: FormData, projectId?:
       run = plan({ ...request.data, prompt: JSON.stringify(context) }, settings, { projectId, role: role.data, evidence });
     }
     if (!run) return { error: 'The request exceeds the configured context limit. No request was sent.' };
-    if (run.body.includes(settings.key) || run.body.includes(serverKey)) return { error: 'Remove credentials from the request.' };
+    if ([settings.key, serverKey, process.env.FOS_GITHUB_TOKEN].some(key => key && run.body.includes(key))) return { error: 'Remove credentials from the request.' };
     const budget = await db.from('budget_settings').select('max_agent_iterations').eq('owner_id', owner).maybeSingle();
     if (budget.error) return unavailable;
     if (!budget.data) return { error: 'Set a budget before running the agent.' };
@@ -67,7 +79,7 @@ export async function runChief(id: string, _: State, form: FormData, projectId?:
 
     const outcome = await requestReport(run, settings);
     const text = JSON.stringify(outcome.result) ?? '';
-    const result = text.includes(settings.key) || text.includes(serverKey) ? undefined : outcome.result;
+    const result = [settings.key, serverKey, process.env.FOS_GITHUB_TOKEN].some(key => key && text.includes(key)) ? undefined : outcome.result;
     const finish = await ledger.rpc('finish_chief_run', {
       p_owner: owner, p_run: id, p_result: result ?? null, p_error: result ? null : outcome.error,
       p_input: outcome.usage?.input_tokens ?? null, p_output: outcome.usage?.output_tokens ?? null,

@@ -1,5 +1,8 @@
 import { Table } from '@/components/primitives';
-import { severities, weightedScore, type EngineeringReview, type Evidence } from './project-intelligence';
+import Link from 'next/link';
+import type { CodexExecution } from '@/types/database';
+import type { RepositorySnapshot } from './repository';
+import { compatibleRatings, severities, weightedScore, type EngineeringReview, type Evidence } from './project-intelligence';
 
 type Props = {
   review: EngineeringReview;
@@ -7,16 +10,20 @@ type Props = {
   evidence: Evidence[];
   progress: { done: number; total: number };
   cost?: number;
+  snapshot?: RepositorySnapshot | null;
+  executions?: CodexExecution[];
+  criteriaCount?: number;
   usage?: { input: number; output: number };
 };
 
-export function ReviewSurfaces({ review, previous, evidence, progress, cost, usage }: Props) {
+export function ReviewSurfaces({ review, previous, evidence, progress, cost, usage, snapshot, executions, criteriaCount }: Props) {
+  const comparable = previous && compatibleRatings(review, previous) ? previous : undefined;
   const current = weightedScore(review);
   const findings = [...review.findings].sort((a, b) => severities.indexOf(a.priority) - severities.indexOf(b.priority));
   const citations = (ids: string[]) => ids.map(id => evidence.find(item => item.id === id)?.payload.reference ?? id).join(', ') || 'No evidence supplied';
   const number = (rating: number | null) => rating === null ? 'Unverified' : rating.toFixed(2) + ' / 10';
   return <div className="review-surfaces">
-    {[...new Set(['scorecard' as const, 'rating breakdown' as const, ...(previous ? ['before and after' as const] : []), ...review.components])].map(component => {
+    {[...new Set(['scorecard' as const, 'rating breakdown' as const, ...(comparable ? ['before and after' as const] : []), ...review.components])].map(component => {
       switch (component) {
         case 'scorecard':
           return <section key={component}><h3>Engineering scorecard</h3>
@@ -32,10 +39,10 @@ export function ReviewSurfaces({ review, previous, evidence, progress, cost, usa
             </Table></section>;
         case 'before and after':
           return <section key={component}><h3>Previous and current ratings</h3>
-            {previous ? <Table label="Rating comparison" columns={['Area', 'Previous', 'Current']}>
+            {comparable ? <Table label="Rating comparison" columns={['Area', 'Previous', 'Current']}>
               {review.ratings.map(item => <tr key={item.area}><td>{item.area}</td>
-                <td>{number(previous.ratings.find(row => row.area === item.area)?.rating ?? null)}</td><td>{number(item.rating)}</td></tr>)}
-            </Table> : <p>No previous assessment.</p>}</section>;
+                <td>{number(comparable.ratings.find(row => row.area === item.area)?.rating ?? null)}</td><td>{number(item.rating)}</td></tr>)}
+            </Table> : <p>No comparable previous assessment.</p>}</section>;
         case 'roadmap':
           return <section key={component}><h3>Development roadmap</h3><ol>
             {findings.map((item, index) => <li key={index}>{item.priority} · {item.remediation}</li>)}
@@ -57,6 +64,18 @@ export function ReviewSurfaces({ review, previous, evidence, progress, cost, usa
           return <section key={component}><h3>Verification required</h3><ul>
             {findings.map((item, index) => <li key={index}>{item.verification} · {citations(item.evidence)}</li>)}
           </ul></section>;
+        case 'repository sync':
+          return <section key={component}><h3>Repository status</h3><p>{snapshot ? snapshot.repository.full_name + ' · ' + snapshot.sha.slice(0, 12) + ' · ' + snapshot.retrievedAt : 'No verified snapshot.'}</p></section>;
+        case 'evidence coverage':
+          return <section key={component}><h3>Evidence coverage</h3><p>{review.ratings.filter(item => item.evidence.length).length} of {review.ratings.length} categories cite evidence · {current.verifiedWeight}/{current.totalWeight} verified weight.</p></section>;
+        case 'commit comparison':
+          return <section key={component}><h3>Commit comparison</h3><p>{snapshot?.comparison?.data ? snapshot.comparison.data.ahead_by + ' ahead · ' + snapshot.comparison.data.behind_by + ' behind' : snapshot?.comparison?.error ?? 'No comparison available.'}</p></section>;
+        case 'execution progress':
+          return <section key={component}><h3>Execution progress</h3><p>{executions?.length ? executions.map(job => job.status).join(' · ') : 'No Codex executions.'}</p></section>;
+        case 'acceptance tracking':
+          return <section key={component}><h3>Ticket acceptance</h3><p>{criteriaCount ?? 0} recorded criteria. Review the status of each criterion on its ticket.</p></section>;
+        case 'integration health':
+          return <section key={component}><h3>Integration health</h3><Link href="/integrations">View provider verification</Link></section>;
         case 'progress':
           return <section key={component}><h3>Project task progress</h3>
             <p>{progress.done}/{progress.total} tasks done</p>

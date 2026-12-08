@@ -77,12 +77,37 @@ describe('Chief of Staff Responses transport', () => {
     expect(await requestReport(planned, config, transport)).toMatchObject({ charge: expected, result: valid });
   });
 
+  it('reads the completed final answer without treating reasoning or commentary as report text', async () => {
+    const json = JSON.stringify(valid);
+    const response = Response.json({ status: 'completed', usage: { input_tokens: 138, output_tokens: 74 }, output: [
+      { type: 'reasoning', content: null },
+      { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: 'Preparing a report' }] },
+      { type: 'message', role: 'assistant', status: 'completed', phase: 'final_answer', content: [
+        { type: 'output_text', text: json.slice(0, 20) }, { type: 'output_text', text: json.slice(20) },
+      ] },
+    ] });
+    const outcome = await requestReport(request, config, vi.fn<typeof fetch>().mockResolvedValue(response));
+    expect(outcome).toMatchObject({ result: valid, charge: 0.000051 });
+  });
+
   it('rejects malformed JSON and preserves the reservation when usage is unknown', async () => {
     const mock = vi.fn<typeof fetch>().mockResolvedValue(new Response('credential-like error text'));
     const outcome = await requestReport(request, config, mock);
     expect(outcome.result).toBeUndefined();
     expect(outcome.charge).toBe(request.reserved);
     expect(outcome.error).not.toContain('credential-like');
+  });
+
+  it.each(['insufficient_quota', 'project_spend_limit_exceeded'])('records %s without retrying a billing 429', async code => {
+    const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { code, message: 'provider detail' } }, {
+      status: 429, headers: { 'x-request-id': 'req_abcdef0123456789' },
+    }));
+    const outcome = await requestReport(request, { ...config, retries: 2 }, mock);
+    expect(outcome).toMatchObject({ attempts: 1, charge: 0 });
+    expect(outcome.error).toContain(code);
+    expect(outcome.error).toContain('req_abcdef0123456789');
+    expect(outcome.error).not.toContain('provider detail');
+    expect(mock).toHaveBeenCalledTimes(1);
   });
 
   it('times out without repeating an ambiguous request', async () => {

@@ -20,7 +20,7 @@ export default defineConfig({
     ...(url && key ? [{
       command: 'npm run start -- --port 3171',
       url: 'http://localhost:3171/login',
-      env: { FOS_ENABLE_OPENAI: 'false', OPENAI_API_KEY: '', SUPABASE_SECRET_KEY: '', NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key },
+      env: { FOS_ENABLE_OPENAI: 'false', OPENAI_API_KEY: '', SUPABASE_SECRET_KEY: process.env.FOS_TEST_SUPABASE_ADMIN_KEY ?? '', FOS_GITHUB_TOKEN: '', NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key },
     }] : []),
   ],
 });

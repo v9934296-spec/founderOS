@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "codex:worker": "node scripts/codex-worker.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

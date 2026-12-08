@@ -58,3 +58,19 @@ Local offline operation is available for founder review. Live acceptance require
 Lint, strict type checking, the production build, and all 47 unit tests passed. All eight browser scenarios passed against disposable Supabase. A fresh PostgreSQL instance applied all four migrations and passed the ownership, Chief of Staff, and project-journal assertions.
 
 Live acceptance is pending local configuration of the replacement OpenAI key. The prepared smoke test uses one request per model, synthetic project context, and a combined USD 0.065100 estimated ceiling. Live AI stays disabled until those requests and the recorded usage are verified.
+
+## FOS-006 Flowteam integration
+
+Flowteam uses hosted PostgreSQL 17.12 at project reference `fathktausuaeclrnfjgt`. The four source migrations from checkpoint `45f8e92` were applied in order. The Supabase connector assigned new timestamps during application. The four verified history entries were then aligned to the timestamps and names in Git without rerunning their SQL.
+
+The Git-ignored `.env.flowteam.local` holds the hosted API URL and publishable key. It is separate from the loopback development configuration in `.env.local`. Put only Flowteam’s own server key in `SUPABASE_SECRET_KEY` in the hosted profile. Keep AI disabled until a hosted run is authorized and verified.
+
+Hosted SQL checks passed in rolled-back transactions for ownership, Chief of Staff reservations and usage, and the project journal. All eight public tables have RLS. The public Data API rejected unauthenticated project reads and the workspace access RPC. The local loopback instance using the hosted profile rendered sign-in and redirected a protected page to sign-in.
+
+Local regressions passed at checkpoint `45f8e92`: lint, strict type checking, production build, 47 unit tests, and eight browser scenarios against the disposable loopback service.
+
+The only confirmed Flowteam account was assigned as founder, and the saved Flowteam server key passed both Auth admin and restricted RPC checks. A temporary hosted OTP session reached the protected workspace. A separate disposable account received no project rows and the password form denied it workspace access. The disposable account was removed.
+
+The hosted browser test saved a project, context, imported assessment, Codex ticket, and completion. Reload and hosted database reads confirmed persistence. Browser sign-out revoked the hosted test session. The test project was removed. The loopback app at port 3001 was restarted using the hosted profile.
+
+Public signup remains enabled at the Auth API. Anonymous sign-ins are disabled. The hosted profile has no OpenAI credential and live inference remains unverified. The usage RPC was checked with a denied, non-mutating call and usage accounting was checked in rolled-back SQL assertions.

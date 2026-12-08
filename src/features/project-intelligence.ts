@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const roles = ['CTO', 'Senior Staff Engineer', 'Product Lead', 'QA Lead', 'CFO', 'Market Analyst'] as const;
 export const reviewAreas = ['architecture', 'security', 'code quality', 'performance', 'reliability', 'test coverage', 'product readiness', 'competitor comparison'] as const;
-export const surfaces = ['scorecard', 'rating breakdown', 'before and after', 'roadmap', 'priority matrix', 'competitors', 'costs', 'verdict', 'verification', 'progress'] as const;
+export const surfaces = ['scorecard', 'rating breakdown', 'before and after', 'roadmap', 'priority matrix', 'competitors', 'costs', 'verdict', 'verification', 'progress', 'repository sync', 'evidence coverage', 'commit comparison', 'execution progress', 'acceptance tracking', 'integration health'] as const;
 export const severities = ['P0', 'P1', 'P2', 'P3'] as const;
 const text = z.string().trim().min(1).max(1200);
 const refs = z.array(z.uuid()).max(6);
@@ -12,10 +12,35 @@ const confidence = z.enum(['low', 'medium', 'high']);
 export const contextSchema = z.strictObject({
   objectives: text, architecture: text, implementation: text, blockers: text,
 });
+export const RUBRIC_VERSION = 'fos-007-v1';
+type Area = typeof reviewAreas[number];
+const engineeringRubric = { architecture: 20, security: 20, 'code quality': 15, performance: 10, reliability: 15, 'test coverage': 15, 'product readiness': 5 } as const;
+const rubrics: Record<typeof roles[number], Partial<Record<Area, number>>> = {
+  CTO: engineeringRubric,
+  'Senior Staff Engineer': engineeringRubric,
+  'Product Lead': { 'product readiness': 50, reliability: 20, 'competitor comparison': 30 },
+  'QA Lead': { 'test coverage': 45, reliability: 25, security: 20, 'product readiness': 10 },
+  CFO: { 'product readiness': 45, performance: 30, reliability: 25 },
+  'Market Analyst': { 'competitor comparison': 65, 'product readiness': 35 },
+};
+
+export function reviewRubric(role: typeof roles[number]) {
+  return rubrics[role];
+}
+
+export function compatibleRatings(current: EngineeringReview, previous: EngineeringReview) {
+  return current.role === previous.role && current.ratings.length === previous.ratings.length &&
+    current.ratings.every(row => previous.ratings.some(old => old.area === row.area && old.weight === row.weight));
+}
+
 export const evidenceSchema = z.strictObject({
   reference: z.string().trim().min(1).max(300),
   excerpt: z.string().trim().min(1).max(10000),
   verification: z.enum(['supplied', 'founder-verified']),
+  repositoryEvidence: z.strictObject({ repository: z.string().max(200), branch: z.string().max(200),
+    sha: z.string().regex(/^[0-9a-f]{40}$/), path: z.string().max(240), startLine: z.number().int().positive(),
+    endLine: z.number().int().positive(), retrievedAt: z.iso.datetime(), provenance: z.enum(['provider-retrieved', 'provider-ci']),
+  }).optional(),
 });
 export const reviewSchema = z.strictObject({
   role: z.enum(roles),
@@ -47,21 +72,27 @@ export function relevantEvidence(items: Evidence[], focus: string) {
   }).sort((a, b) => b.relevance - a.relevance).slice(0, 8).map(({ item }) => item);
 }
 
-export function checkedReview(value: unknown, evidence: Evidence[], role?: typeof roles[number]) {
+export function checkedReview(value: unknown, evidence: Evidence[], role?: typeof roles[number], requireRubric = false) {
   const parsed = reviewSchema.safeParse(value);
   if (!parsed.success) return null;
   const review = parsed.data;
-  const byId = new Map(evidence.map(item => [item.id, item.payload.verification]));
+  const byId = new Map(evidence.map(item => [item.id, item.payload]));
+  if (requireRubric) {
+    const rubric = reviewRubric(review.role);
+    if (review.findings.some(row => row.priority === 'P0' || row.priority === 'P1') && review.verdict !== 'NO-GO') return null;
+    if (review.ratings.length !== Object.keys(rubric).length || review.ratings.some(row => rubric[row.area] !== row.weight)) return null;
+  }
   if ((role && review.role !== role) || new Set(review.ratings.map(row => row.area)).size !== review.ratings.length) return null;
   const referenced = (ids: string[]) => ids.every(id => byId.has(id));
   if (review.ratings.some(row => !referenced(row.evidence)
-    || (row.state === 'verified' && (row.rating === null || !row.evidence.length || row.evidence.some(id => byId.get(id) !== 'founder-verified')))
+    || (row.state === 'verified' && (row.rating === null || !row.evidence.length || row.evidence.some(id => byId.get(id)?.verification !== 'founder-verified' || byId.get(id)?.repositoryEvidence !== undefined)))
     || (row.state !== 'verified' && row.rating !== null))) return null;
   if (review.findings.some(row => !referenced(row.evidence))
     || review.competitors.some(row => !row.evidence.length || !referenced(row.evidence))) return null;
   if (review.verdict === 'GO' && (review.ratings.some(row => row.state !== 'verified')
     || review.findings.some(row => row.priority === 'P0' || row.priority === 'P1'))) return null;
-  return review;
+  if (!requireRubric) return review;
+  return { ...review, ratings: [...review.ratings].sort((a, b) => reviewAreas.indexOf(a.area) - reviewAreas.indexOf(b.area)) };
 }
 
 export function weightedScore(review: EngineeringReview) {

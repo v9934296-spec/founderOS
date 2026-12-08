@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Integrations } from '@/features/integrations';
 import { ProjectWorkspace } from '@/features/project-workspace';
 import { ActionForm } from '@/components/forms';
 import { ChiefRequest, ChiefResult } from '@/features/chief-of-staff';
@@ -11,7 +12,7 @@ import { BudgetSettings, History, Projects, Tasks } from '@/features/workspace';
 import { projectStatuses } from '@/features/validation';
 import { rows, workspaceQueries } from '@/server/queries';
 
-const sections = z.enum(['overview', 'projects', 'agents', 'tasks', 'approvals', 'activity', 'settings']);
+const sections = z.enum(['overview', 'projects', 'agents', 'tasks', 'approvals', 'activity', 'integrations', 'settings']);
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 export default async function SectionPage({ params, searchParams }: {
@@ -20,7 +21,7 @@ export default async function SectionPage({ params, searchParams }: {
 }) {
   const parsed = sections.safeParse((await params).section);
   if (!parsed.success) notFound();
-  const { status, project } = await searchParams;
+  const { status, project, repoPage } = await searchParams;
   const section = parsed.data;
   const query = await workspaceQueries();
   let content;
@@ -102,11 +103,14 @@ export default async function SectionPage({ params, searchParams }: {
     case 'activity':
       content = <History activity={rows(await query.activity()) ?? []} />;
       break;
+    case 'integrations':
+      content = <Integrations repoPage={repoPage} />;
+      break;
     case 'settings':
       content = <><BudgetSettings budget={rows(await query.budget())} />
         <Panel title="Integrations"><dl className="integration-list">
           <div><dt>Supabase</dt><dd>Connected</dd></div>
-          <div><dt>GitHub</dt><dd>Not connected</dd></div>
+          <div><dt>Provider status</dt><dd><Link href="/integrations">Verify integrations</Link></dd></div>
           <div><dt>OpenAI</dt><dd>{chiefSettings(process.env) && process.env.SUPABASE_SECRET_KEY ? 'Enabled' : 'Disabled'}</dd></div>
         </dl></Panel></>;
       break;

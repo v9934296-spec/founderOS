@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('missing credentials show a setup error and protect each workspace route', async ({ page }) => {
-  for (const section of ['overview', 'projects', 'agents', 'tasks', 'approvals', 'activity', 'settings']) {
+  for (const section of ['overview', 'projects', 'agents', 'tasks', 'approvals', 'activity', 'integrations', 'settings']) {
     await page.goto('http://localhost:3170/' + section);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('main').getByRole('alert')).toContainText('Supabase setup required');

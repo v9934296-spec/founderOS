@@ -2,7 +2,7 @@
 
 Private founder workspace for project tracking, task prioritization, change history, and Chief of Staff reports and spending limits.
 
-For the project review and Codex feedback loop, see [Founder productivity workflow](docs/founder-productivity.md).
+For the project review and Codex feedback loop, see [Founder productivity workflow](docs/founder-productivity.md). For GitHub setup and the approved Codex worker, see [Repository intelligence and Codex execution](docs/repository-execution.md).
 
 ## Local startup
 

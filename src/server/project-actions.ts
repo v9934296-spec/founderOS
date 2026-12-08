@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { checkedReview, completionSchema, contextSchema, evidenceSchema, openCriteria, ticketSchema } from '@/features/project-intelligence';
+import { checkedReview, RUBRIC_VERSION, completionSchema, contextSchema, evidenceSchema, openCriteria, ticketSchema } from '@/features/project-intelligence';
 import type { JournalKind } from '@/types/database';
 import { requireOwner } from './auth';
 import { projectMaterial } from './project-context';
@@ -15,7 +15,7 @@ async function append(project: string, kind: JournalKind, payload: Record<string
   const { db, owner } = await requireOwner();
   if (!z.uuid().safeParse(project).success) return invalid;
   const text = JSON.stringify(payload);
-  if ([process.env.OPENAI_API_KEY, process.env.SUPABASE_SECRET_KEY].some(key => key && text.includes(key))) {
+  if ([process.env.OPENAI_API_KEY, process.env.SUPABASE_SECRET_KEY, process.env.FOS_GITHUB_TOKEN].some(key => key && text.includes(key))) {
     return { error: 'Remove credentials before saving project material.' };
   }
   const { error } = await db.from('project_journal').insert({
@@ -49,8 +49,8 @@ export async function importReview(project: string, _: State, form: FormData) {
   if (!material || typeof value !== 'string' || value.length > 40000) return invalid;
   let candidate: unknown;
   try { candidate = JSON.parse(value); } catch { return { error: 'Enter a valid JSON assessment.' }; }
-  const review = checkedReview(candidate, material.evidence);
-  return review ? append(project, 'review', { origin: 'founder', review }) : {
+  const review = checkedReview(candidate, material.evidence, undefined, true);
+  return review ? append(project, 'review', { origin: 'founder', rubricVersion: RUBRIC_VERSION, review }) : {
     error: 'The assessment does not match the schema or references unsupported evidence.',
   };
 }
@@ -63,7 +63,7 @@ export async function createTicket(project: string, reviewId: string, index: num
   const lines = (name: string) => String(form.get(name) ?? '').split('\n').map(line => line.trim()).filter(Boolean);
   const input = ticketSchema.safeParse({
     objective: source.title,
-    repository: [material.project.repository_url ?? 'Repository not recorded', ...source.evidence.flatMap(id => {
+    repository: [material.repository ? 'https://github.com/' + material.repository.repository + ' · branch ' + material.repository.branch : material.project.repository_url ?? 'Repository not recorded', ...source.evidence.flatMap(id => {
       const reference = material.evidence.find(item => item.id === id)?.payload.reference;
       return reference ? [reference] : [];
     })].join('\n').slice(0, 2200),
